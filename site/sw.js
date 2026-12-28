@@ -1,16 +1,26 @@
-const CACHE='donn-radio-v3';
-self.addEventListener('install',e=>{e.waitUntil(self.skipWaiting())});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{
- const url=new URL(e.request.url);
- if(e.request.method!=='GET'||url.origin!==self.location.origin)return;
- if(e.request.mode==='navigate'||url.pathname==='/'||url.pathname.endsWith('.html')||url.pathname==='/sw.js'||url.pathname.endsWith('.webmanifest')){
-   e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.match('/index.html')));return;
- }
- e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(res=>{
-   if(res.ok&&(url.pathname.startsWith('/_expo/')||url.pathname.startsWith('/assets/')||url.pathname.startsWith('/icons/'))){
-     const copy=res.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});
-   }
-   return res;
- })));
+// KILL SWITCH (2026-12-28): previous service workers (v2/v3) trapped installed
+// phones on a stale shell pointing at deleted hashed bundles (blank/stuck boot).
+// This worker unregisters itself, purges every cache, and reloads open clients
+// once onto a cache-busted URL. The page no longer registers any service
+// worker, so this cannot loop. Do not add fetch caching back without a
+// tested upgrade path from this state.
+self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch (err) { /* caches unavailable: still unregister */ }
+    try { await self.registration.unregister(); } catch (err) { /* noop */ }
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    await Promise.all(clients.map((client) => {
+      try {
+        const url = new URL(client.url);
+        if (url.searchParams.has('fresh')) return Promise.resolve();
+        url.searchParams.set('fresh', Date.now().toString(36));
+        return client.navigate(url.href).catch(() => {});
+      } catch (err) { return Promise.resolve(); }
+    }));
+  })());
 });
+// No fetch handler: every request goes straight to the network.

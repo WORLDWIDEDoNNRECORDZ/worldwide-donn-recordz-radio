@@ -30,12 +30,24 @@ console.log('built dist');
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <style>html,body{background:#05050c;color:#fff}#boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#05050c;z-index:9999;font-family:system-ui,sans-serif;text-align:center;padding:24px}#boot .disc{width:84px;height:84px;border-radius:50%;border:6px solid #DC143C;background:radial-gradient(circle,#66000F 0 26%,#111 27% 100%);animation:spin 1.6s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}#boot button{background:#DC143C;color:#fff;border:0;border-radius:999px;padding:12px 26px;font-weight:700;display:none}</style>
     <script>
-    if('serviceWorker' in navigator){var reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(reloaded)return;reloaded=true;location.reload()});window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(function(r){r.update()}).catch(function(){})})}
-    (function(){var n=0;var iv=setInterval(function(){n++;var b=document.getElementById('boot');var root=document.getElementById('root');if(root&&root.children.length>0){clearInterval(iv);if(b)b.remove();return}if(n>=60){clearInterval(iv);var t=document.getElementById('boot-msg');if(t)t.textContent='Still loading — tap to refresh the station.';var btn=document.getElementById('boot-btn');if(btn)btn.style.display='block'}},100)})();
+    // 2026-12-28 kill-switch: NO service worker registration. Old workers
+    // trapped installed phones on a stale shell; /sw.js now unregisters
+    // itself and purges caches, and this cleanup removes any registration
+    // the kill-switch has not reached yet. Harmless no-op once clean.
+    window.__donnCleanup=function(){var jobs=[];try{if('serviceWorker' in navigator){jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister().catch(function(){})}))}).catch(function(){}))}}catch(e){}try{if('caches' in window){jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k).catch(function(){})}))}).catch(function(){}))}}catch(e){}return Promise.all(jobs)};
+    window.__donnFresh=function(){var go=function(){try{location.replace(location.pathname+'?fresh='+Date.now().toString(36))}catch(e){location.reload()}};try{window.__donnCleanup().then(go,go)}catch(e){go()}};
+    window.__donnCleanup();
+    (function(){var n=0;var lastErr='';window.addEventListener('error',function(ev){lastErr=(ev&&ev.message)||'script error'},true);
+    var iv=setInterval(function(){n++;var b=document.getElementById('boot');var root=document.getElementById('root');
+    if(root&&root.children.length>0){clearInterval(iv);if(b)b.remove();try{sessionStorage.removeItem('donn-boot-retry')}catch(e){}return}
+    if(n===100){var retried=false;try{retried=!!sessionStorage.getItem('donn-boot-retry');if(!retried)sessionStorage.setItem('donn-boot-retry','1')}catch(e){}
+      if(!retried){clearInterval(iv);window.__donnFresh();return}
+      var t=document.getElementById('boot-msg');if(t)t.textContent='Still loading — tap RELOAD to clear the old copy and fetch the station fresh.'+(lastErr?' ('+lastErr+')':'');
+      var btn=document.getElementById('boot-btn');if(btn)btn.style.display='block';clearInterval(iv)}},100)})();
     </script>
   </head>`;
     html = html.replace(/<meta name="viewport"[^>]*\/>/, '').replace('</head>', head)
-      .replace('<div id="root"></div>', '<div id="root"></div><div id="boot"><div class="disc"></div><div style="letter-spacing:2px;font-weight:800">WORLDWIDE <span style="color:#FF2400">D</span><span style="text-transform:none">o</span><span style="color:#FF2400">NN</span> RECORDZ RADIO</div><div id="boot-msg" style="opacity:.75">Tuning in…</div><button id="boot-btn" onclick="location.reload()">RELOAD</button></div>');
+      .replace('<div id="root"></div>', '<div id="root"></div><div id="boot"><div class="disc"></div><div style="letter-spacing:2px;font-weight:800">WORLDWIDE <span style="color:#FF2400">D</span><span style="text-transform:none">o</span><span style="color:#FF2400">NN</span> RECORDZ RADIO</div><div id="boot-msg" style="opacity:.75">Tuning in…</div><button id="boot-btn" onclick="window.__donnFresh&&window.__donnFresh()">RELOAD</button></div>');
     fs.writeFileSync(idx, html);
   }
 }
