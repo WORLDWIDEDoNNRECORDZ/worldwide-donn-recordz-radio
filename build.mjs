@@ -1,4 +1,6 @@
 import fs from 'node:fs'; import path from 'node:path';
+// Clean output: stale files from older generations must never ship.
+fs.rmSync('dist',{recursive:true,force:true});
 fs.cpSync('site','dist',{recursive:true});
 const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
 const parts={};
@@ -50,4 +52,14 @@ console.log('built dist');
       .replace('<div id="root"></div>', '<div id="root"></div><div id="boot"><div class="disc"></div><div style="letter-spacing:2px;font-weight:800">WORLDWIDE <span style="color:#FF2400">D</span><span style="text-transform:none">o</span><span style="color:#FF2400">NN</span> RECORDZ RADIO</div><div id="boot-msg" style="opacity:.75">Tuning in…</div><button id="boot-btn" onclick="window.__donnFresh&&window.__donnFresh()">RELOAD</button></div>');
     fs.writeFileSync(idx, html);
   }
+}
+// Generation guard (2026-12-28): index.html once referenced an entry bundle
+// that was not in the deployment (mixed generations) and the live app stuck
+// on the boot screen everywhere. Fail the build instead of shipping that.
+{
+  const html = fs.readFileSync(path.join('dist','index.html'),'utf8');
+  const srcs = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+  const missing = srcs.filter(s => !fs.existsSync(path.join('dist', s.replace(/^\//,''))));
+  if (missing.length) { console.error('BUILD FAILED: index.html references missing bundles:', missing); process.exit(1); }
+  console.log('bundle guard ok:', srcs.join(', '));
 }
