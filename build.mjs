@@ -63,3 +63,7 @@ console.log('built dist');
   if (missing.length) { console.error('BUILD FAILED: index.html references missing bundles:', missing); process.exit(1); }
   console.log('bundle guard ok:', srcs.join(', '));
 }
+// SPA deep links: Cloudflare ignores /* /index.html 200 (loop), so serve the
+// app shell as 404.html; the router reads the path and renders the screen.
+fs.copyFileSync(path.join('dist','index.html'), path.join('dist','404.html'));
+console.log('404 app shell written');
