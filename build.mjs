@@ -63,6 +63,29 @@ console.log('built dist');
   if (missing.length) { console.error('BUILD FAILED: index.html references missing bundles:', missing); process.exit(1); }
   console.log('bundle guard ok:', srcs.join(', '));
 }
+// Generation prune (2026-12-31): snapshot pushes cannot delete, so the repo
+// can retain stale hashed bundles from older generations and the b64 decode
+// above would ship them. Keep only JS reachable from index.html (script srcs,
+// then chunk filenames mentioned by kept bundles, to a fixpoint); delete rest.
+{
+  const jsDir = path.join('dist','_expo','static','js','web');
+  const all = fs.readdirSync(jsDir).filter(f => f.endsWith('.js'));
+  const html = fs.readFileSync(path.join('dist','index.html'),'utf8');
+  const keep = new Set([...html.matchAll(/<script src="[^"]*\/([^"/]+\.js)"/g)].map(m => m[1]));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const f of [...keep]) {
+      const p = path.join(jsDir, f);
+      if (!fs.existsSync(p)) continue;
+      const text = fs.readFileSync(p,'utf8');
+      for (const name of all) if (!keep.has(name) && text.includes(name)) { keep.add(name); grew = true; }
+    }
+  }
+  const pruned = all.filter(f => !keep.has(f));
+  for (const f of pruned) fs.rmSync(path.join(jsDir, f));
+  console.log('generation prune ok: kept', keep.size, 'pruned', pruned.length, pruned.join(', '));
+}
 // SPA deep links: Cloudflare ignores /* /index.html 200 (loop), so serve the
 // app shell as 404.html; the router reads the path and renders the screen.
 fs.copyFileSync(path.join('dist','index.html'), path.join('dist','404.html'));
